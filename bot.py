@@ -16,11 +16,11 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# 1. Fetch Fresh AI & Tech News (Multiple Reliable Feeds)
+# 1. Fetch Fresh AI & Tech News
 RSS_FEEDS = [
-    "https://" + "https://techcrunch.com",
-    "https://" + "https://theverge.com",
-    "https://" + "https://venturebeat.com",
+    "".join(["https://", "https://techcrunch.com"]),
+    "".join(["https://", "https://theverge.com"]),
+    "".join(["https://", "https://venturebeat.com"]),
 ]
 
 entries = []
@@ -94,7 +94,7 @@ duration = audio.duration
 print(f"Audio Duration: {duration:.2f}s")
 
 # 4. Download HD Stock Videos from Pixabay & Convert to 1080x1920 (9:16)
-pixabay_endpoint = "https://" + "https://pixabay.com"
+pixabay_endpoint = "".join(["https://", "https://pixabay.com"])
 p_res = requests.get(
     pixabay_endpoint,
     params={"key": os.environ["PIXABAY_API_KEY"], "q": keyword, "per_page": 8},
@@ -136,7 +136,7 @@ for vid in hits:
 if not raw_clips:
     raise RuntimeError("No valid video clips downloaded from Pixabay.")
 
-# Loop clips safely if total duration is still shorter than audio
+# Loop clips safely if total duration is shorter than audio
 clips = list(raw_clips)
 while sum(c.duration for c in clips) < duration:
     clips.extend(raw_clips)
@@ -175,7 +175,7 @@ final_video.write_videofile(
 print("Video rendered successfully!")
 
 # 6. Auto-Upload to YouTube via Data API v3
-oauth_token_url = "https://" + "https://googleapis.com"
+oauth_token_url = "".join(["https://", "https://googleapis.com"])
 creds = Credentials(
     token=None,
     refresh_token=os.environ["YT_REFRESH_TOKEN"],
