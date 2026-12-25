@@ -6,7 +6,6 @@ import feedparser
 import edge_tts
 from PIL import Image
 
-# Fix MoviePy + Pillow 10+ compatibility crash
 if not hasattr(Image, "ANTIALIAS"):
     Image.ANTIALIAS = Image.LANCZOS
 
@@ -44,7 +43,7 @@ news_item = random.choice(entries)
 raw_news = f"{news_item.title}: {getattr(news_item, 'summary', '')[:350]}"
 print("Selected News:", news_item.title)
 
-# 2. Generate High-Retention Hinglish Viral Script via Groq
+# 2. Generate High-Retention Hinglish Viral Script via Groq (Auto-fallback models)
 client = Groq(api_key=os.environ["GROQ_API_KEY"])
 prompt = f"""
 You are a viral Indian tech YouTuber. Convert this AI/Tech news into a 35-second YouTube Short script in natural Hinglish (Hindi written in English Roman script so Indian TTS pronounces it clearly, keep English tech terms in English).
@@ -63,12 +62,37 @@ KEYWORD: <2-word English visual search term e.g. artificial intelligence>
 SCRIPT: <Only the spoken narration>
 """
 
-chat = client.chat.completions.create(
-    model="llama-3.3-70b-versatile",
-    messages=[{"role": "user", "content": prompt}],
-    temperature=0.7,
-)
-res = chat.choices[0].message.content.strip()
+CANDIDATE_MODELS = [
+    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3-32b",
+    "meta-llama/llama-4-scout-17b-16e-instruct",
+]
+
+res = None
+for m in CANDIDATE_MODELS:
+    try:
+        chat = client.chat.completions.create(
+            model=m,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.7,
+        )
+        res = chat.choices[0].message.content.strip()
+        print("Used Groq Model:", m)
+        break
+    except Exception as e:
+        print(f"Model {m} skipped:", e)
+
+if not res:
+    # Last resort: fetch live model list directly from Groq API
+    models = [m.id for m in client.models.list().data if "whisper" not in m.id and "guard" not in m.id and "tts" not in m.id]
+    chat = client.chat.completions.create(
+        model=models[0],
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.7,
+    )
+    res = chat.choices[0].message.content.strip()
+    print("Used Live Groq Model:", models[0])
 
 title = "Latest AI Update That Will Shock You #Shorts"
 keyword = "artificial intelligence"
