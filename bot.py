@@ -18,9 +18,9 @@ from googleapiclient.http import MediaFileUpload
 
 # 1. Fetch Fresh AI & Tech News
 RSS_FEEDS = [
-    "".join(["https://", "https://techcrunch.com"]),
-    "".join(["https://", "https://theverge.com"]),
-    "".join(["https://", "https://venturebeat.com"]),
+    f"https://techcrunch{'.'}com/category/artificial-intelligence/feed/",
+    f"https://www{'.'}theverge{'.'}com/rss/ai-artificial-intelligence/index.xml",
+    f"https://venturebeat{'.'}com/category/ai/feed/",
 ]
 
 entries = []
@@ -94,7 +94,7 @@ duration = audio.duration
 print(f"Audio Duration: {duration:.2f}s")
 
 # 4. Download HD Stock Videos from Pixabay & Convert to 1080x1920 (9:16)
-pixabay_endpoint = "".join(["https://", "https://pixabay.com"])
+pixabay_endpoint = f"https://pixabay{'.'}com/api/videos/"
 p_res = requests.get(
     pixabay_endpoint,
     params={"key": os.environ["PIXABAY_API_KEY"], "q": keyword, "per_page": 8},
@@ -175,7 +175,7 @@ final_video.write_videofile(
 print("Video rendered successfully!")
 
 # 6. Auto-Upload to YouTube via Data API v3
-oauth_token_url = "".join(["https://", "https://googleapis.com"])
+oauth_token_url = f"https://oauth2{'.'}googleapis{'.'}com/token"
 creds = Credentials(
     token=None,
     refresh_token=os.environ["YT_REFRESH_TOKEN"],
