@@ -4,6 +4,12 @@ import requests
 import asyncio
 import feedparser
 import edge_tts
+from PIL import Image
+
+# Fix MoviePy + Pillow 10+ compatibility crash
+if not hasattr(Image, "ANTIALIAS"):
+    Image.ANTIALIAS = Image.LANCZOS
+
 from groq import Groq
 from moviepy.editor import (
     VideoFileClip,
@@ -28,8 +34,8 @@ for url in RSS_FEEDS:
     try:
         parsed = feedparser.parse(url)
         entries.extend(parsed.entries[:4])
-    except Exception:
-        pass
+    except Exception as e:
+        print("Feed error:", url, e)
 
 if not entries:
     raise RuntimeError("No news entries fetched from RSS feeds.")
@@ -136,7 +142,6 @@ for vid in hits:
 if not raw_clips:
     raise RuntimeError("No valid video clips downloaded from Pixabay.")
 
-# Loop clips safely if total duration is shorter than audio
 clips = list(raw_clips)
 while sum(c.duration for c in clips) < duration:
     clips.extend(raw_clips)
