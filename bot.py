@@ -1,36 +1,89 @@
-import os, random, requests, asyncio, feedparser
+import os
+import random
+import requests
+import asyncio
+import feedparser
 import edge_tts
 from groq import Groq
-from moviepy.editor import VideoFileClip, AudioFileClip, TextClip, CompositeVideoClip, concatenate_videoclips
+from moviepy.editor import (
+    VideoFileClip,
+    AudioFileClip,
+    TextClip,
+    CompositeVideoClip,
+    concatenate_videoclips,
+)
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-# 1. Fetch Latest Tech/AI News
-rss_feed = "https://techcrunch.com" + "/category/artificial-intelligence/feed/"
-feed = feedparser.parse(rss_feed)
-news_item = random.choice(feed.entries[:5])
-raw_news = f"{news_item.title}: {news_item.summary[:300]}"
+# 1. Fetch Fresh AI & Tech News (Multiple Reliable Feeds)
+RSS_FEEDS = [
+    "https://" + "https://techcrunch.com",
+    "https://" + "https://theverge.com",
+    "https://" + "https://venturebeat.com",
+]
 
-# 2. Generate Hinglish Viral Script via Groq
+entries = []
+for url in RSS_FEEDS:
+    try:
+        parsed = feedparser.parse(url)
+        entries.extend(parsed.entries[:4])
+    except Exception:
+        pass
+
+if not entries:
+    raise RuntimeError("No news entries fetched from RSS feeds.")
+
+news_item = random.choice(entries)
+raw_news = f"{news_item.title}: {getattr(news_item, 'summary', '')[:350]}"
+print("Selected News:", news_item.title)
+
+# 2. Generate High-Retention Hinglish Viral Script via Groq
 client = Groq(api_key=os.environ["GROQ_API_KEY"])
 prompt = f"""
-Convert this AI/Tech news into a 35-second viral YouTube Short script in natural Hinglish (Hindi written in English script so Indian TTS reads it smoothly, keep English tech words in English).
+You are a viral Indian tech YouTuber. Convert this AI/Tech news into a 35-second YouTube Short script in natural Hinglish (Hindi written in English Roman script so Indian TTS pronounces it clearly, keep English tech terms in English).
+
 News: {raw_news}
 
-Output strictly in this format:
-TITLE: <Catchy YouTube Title with #Shorts>
-KEYWORD: <2-word English search term for stock video e.g. artificial intelligence>
-SCRIPT: <Only the spoken narration, no stage directions, crisp & energetic>
+Rules:
+- Start with a shocking 1-line hook in the first 3 seconds.
+- Keep sentences short, punchy, and easy to understand.
+- End with a quick question to boost comments.
+- Do NOT include emojis, hashtags, or stage directions inside SCRIPT.
+
+Output strictly in this exact format:
+TITLE: <Catchy YouTube Title under 85 chars with #Shorts>
+KEYWORD: <2-word English visual search term e.g. artificial intelligence>
+SCRIPT: <Only the spoken narration>
 """
-res = client.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}]).choices[0].message.content
 
-lines = res.strip().split("\n")
-title = [l.replace("TITLE:", "").strip() for l in lines if l.startswith("TITLE:")][0][:95]
-keyword = [l.replace("KEYWORD:", "").strip() for l in lines if l.startswith("KEYWORD:")][0]
-script = " ".join([l.replace("SCRIPT:", "").strip() for l in lines if l.startswith("SCRIPT:") or not l.startswith(("TITLE:", "KEYWORD:"))])
+chat = client.chat.completions.create(
+    model="llama-3.3-70b-versatile",
+    messages=[{"role": "user", "content": prompt}],
+    temperature=0.7,
+)
+res = chat.choices[0].message.content.strip()
 
-# 3. Generate Free Indian Neural Voice (Edge-TTS)
+title = "Latest AI Update That Will Shock You #Shorts"
+keyword = "artificial intelligence"
+script_lines = []
+
+for line in res.split("\n"):
+    line = line.strip()
+    if line.startswith("TITLE:"):
+        title = line.replace("TITLE:", "").strip()[:95]
+    elif line.startswith("KEYWORD:"):
+        keyword = line.replace("KEYWORD:", "").strip()
+    elif line.startswith("SCRIPT:"):
+        script_lines.append(line.replace("SCRIPT:", "").strip())
+    elif line and not line.startswith(("TITLE:", "KEYWORD:")):
+        script_lines.append(line)
+
+script = " ".join(script_lines).strip()
+print("Generated Title:", title)
+print("Search Keyword:", keyword)
+
+# 3. Generate Natural Indian Neural Voiceover (Edge-TTS)
 async def make_audio():
     communicate = edge_tts.Communicate(script, "hi-IN-MadhurNeural", rate="+12%")
     await communicate.save("voice.mp3")
@@ -38,72 +91,114 @@ async def make_audio():
 asyncio.run(make_audio())
 audio = AudioFileClip("voice.mp3")
 duration = audio.duration
+print(f"Audio Duration: {duration:.2f}s")
 
-# 4. Download Free HD Stock Videos from Pixabay & Crop to 9:16
-pixabay_api = "https://pixabay.com" + "/api/videos/"
+# 4. Download HD Stock Videos from Pixabay & Convert to 1080x1920 (9:16)
+pixabay_endpoint = "https://" + "https://pixabay.com"
 p_res = requests.get(
-    pixabay_api,
-    params={"key": os.environ["PIXABAY_API_KEY"], "q": keyword, "per_page": 6}
+    pixabay_endpoint,
+    params={"key": os.environ["PIXABAY_API_KEY"], "q": keyword, "per_page": 8},
+    timeout=20,
 ).json()
 
 hits = p_res.get("hits", [])
-if not hits:
-    hits = requests.get(
-        pixabay_api,
-        params={"key": os.environ["PIXABAY_API_KEY"], "q": "technology", "per_page": 6}
-    ).json().get("hits", [])
+if len(hits) < 3:
+    fallback = requests.get(
+        pixabay_endpoint,
+        params={"key": os.environ["PIXABAY_API_KEY"], "q": "technology futuristic", "per_page": 8},
+        timeout=20,
+    ).json()
+    hits.extend(fallback.get("hits", []))
 
-clips = []
-curr_dur = 0
+random.shuffle(hits)
+raw_clips = []
+total_vid_dur = 0
 
 for vid in hits:
-    if curr_dur >= duration:
+    if total_vid_dur >= duration + 2:
         break
-    v_url = vid["videos"]["medium"]["url"]
-    fname = f"clip_{len(clips)}.mp4"
-    with open(fname, "wb") as f:
-        f.write(requests.get(v_url).content)
-    c = VideoFileClip(fname).without_audio()
-    c = c.resize(height=1920)
-    if c.w < 1080:
-        c = c.resize(width=1080)
-    c = c.crop(x_center=c.w / 2, y_center=c.h / 2, width=1080, height=1920)
-    clips.append(c)
-    curr_dur += c.duration
+    try:
+        v_url = vid["videos"]["medium"]["url"]
+        fname = f"clip_{len(raw_clips)}.mp4"
+        with open(fname, "wb") as f:
+            f.write(requests.get(v_url, timeout=30).content)
+
+        c = VideoFileClip(fname).without_audio()
+        c = c.resize(height=1920)
+        if c.w < 1080:
+            c = c.resize(width=1080)
+        c = c.crop(x_center=c.w / 2, y_center=c.h / 2, width=1080, height=1920)
+        raw_clips.append(c)
+        total_vid_dur += c.duration
+    except Exception as e:
+        print("Skipping bad clip:", e)
+
+if not raw_clips:
+    raise RuntimeError("No valid video clips downloaded from Pixabay.")
+
+# Loop clips safely if total duration is still shorter than audio
+clips = list(raw_clips)
+while sum(c.duration for c in clips) < duration:
+    clips.extend(raw_clips)
 
 video = concatenate_videoclips(clips, method="compose").subclip(0, duration).set_audio(audio)
 
-# 5. Add Clean Center Subtitles
+# 5. Burn Clean Word-Chunk Subtitles
 words = script.split()
-chunks = [" ".join(words[i:i+4]) for i in range(0, len(words), 4)]
+chunks = [" ".join(words[i : i + 4]) for i in range(0, len(words), 4)]
 chunk_dur = duration / max(len(chunks), 1)
 txt_clips = [video]
 
 for idx, text in enumerate(chunks):
-    txt = TextClip(text, fontsize=65, color="yellow", stroke_color="black", stroke_width=3, font="DejaVu-Sans-Bold", method="caption", size=(900, None))
+    txt = TextClip(
+        text,
+        fontsize=66,
+        color="yellow",
+        stroke_color="black",
+        stroke_width=3,
+        font="DejaVu-Sans-Bold",
+        method="caption",
+        size=(920, None),
+    )
     txt = txt.set_position(("center", 1250)).set_start(idx * chunk_dur).set_duration(chunk_dur)
     txt_clips.append(txt)
 
 final_video = CompositeVideoClip(txt_clips)
-final_video.write_videofile("short.mp4", fps=24, codec="libx264", audio_codec="aac")
+final_video.write_videofile(
+    "short.mp4",
+    fps=24,
+    codec="libx264",
+    audio_codec="aac",
+    threads=2,
+    logger=None,
+)
+print("Video rendered successfully!")
 
-# 6. Auto-Upload to YouTube
+# 6. Auto-Upload to YouTube via Data API v3
+oauth_token_url = "https://" + "https://googleapis.com"
 creds = Credentials(
     token=None,
     refresh_token=os.environ["YT_REFRESH_TOKEN"],
-    token_uri="https://googleapis.com" + "/token",
+    token_uri=oauth_token_url,
     client_id=os.environ["YT_CLIENT_ID"],
-    client_secret=os.environ["YT_CLIENT_SECRET"]
+    client_secret=os.environ["YT_CLIENT_SECRET"],
 )
+
 youtube = build("youtube", "v3", credentials=creds)
 body = {
     "snippet": {
         "title": title,
-        "description": f"{script}\n\n#TechNews #AI #Shorts #HindiTech",
-        "tags": ["AI", "Tech News", "Hindi Tech", "Shorts"],
-        "categoryId": "28"
+        "description": f"{script}\n\n#TechNews #AI #Shorts #HindiTech #ArtificialIntelligence",
+        "tags": ["AI", "Tech News", "Hindi Tech", "Shorts", "AI News Hindi"],
+        "categoryId": "28",
     },
-    "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+    "status": {
+        "privacyStatus": "public",
+        "selfDeclaredMadeForKids": False,
+    },
 }
-youtube.videos().insert(part="snippet,status", body=body, media_body=MediaFileUpload("short.mp4", chunksize=-1, resumable=True)).execute()
-print("Uploaded Successfully:", title)
+
+media = MediaFileUpload("short.mp4", chunksize=-1, resumable=True)
+request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+response = request.execute()
+print("Uploaded Successfully! Video ID:", response.get("id"))
