@@ -2,7 +2,8 @@ name: Daily YouTube Shorts Autopilot
 
 on:
   schedule:
-    - cron: '30 12 * * *'
+    - cron: '30 4 * * *'   # Subah 10:00 AM IST (1st Reel)
+    - cron: '30 12 * * *'  # Shaam 6:00 PM IST (2nd Reel)
   workflow_dispatch:
 
 jobs:
