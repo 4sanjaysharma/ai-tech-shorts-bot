@@ -13,10 +13,12 @@ from groq import Groq
 from moviepy.editor import (
     VideoFileClip,
     AudioFileClip,
+    CompositeAudioClip,
     TextClip,
     CompositeVideoClip,
     concatenate_videoclips,
 )
+from moviepy.audio.fx.all import audio_loop
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -26,24 +28,26 @@ RSS_FEEDS = [
     f"https://techcrunch{'.'}com/category/artificial-intelligence/feed/",
     f"https://www{'.'}theverge{'.'}com/rss/ai-artificial-intelligence/index.xml",
     f"https://venturebeat{'.'}com/category/ai/feed/",
+    f"https://www{'.'}wired{'.'}com/feed/tag/ai/latest/rss",
 ]
 
 entries = []
 for url in RSS_FEEDS:
     try:
         parsed = feedparser.parse(url)
-        entries.extend(parsed.entries[:4])
+        entries.extend(parsed.entries[:6])
     except Exception as e:
         print("Feed error:", url, e)
 
 if not entries:
     raise RuntimeError("No news entries fetched from RSS feeds.")
 
-news_item = random.choice(entries)
+random.shuffle(entries)
+news_item = entries[0]
 raw_news = f"{news_item.title}: {getattr(news_item, 'summary', '')[:350]}"
 print("Selected News:", news_item.title)
 
-# 2. Generate High-Retention Hinglish Viral Script via Groq (Auto-fallback models)
+# 2. Generate Hinglish Script via Groq
 client = Groq(api_key=os.environ["GROQ_API_KEY"])
 prompt = f"""
 You are a viral Indian tech YouTuber. Convert this AI/Tech news into a 35-second YouTube Short script in natural Hinglish (Hindi written in English Roman script so Indian TTS pronounces it clearly, keep English tech terms in English).
@@ -84,7 +88,6 @@ for m in CANDIDATE_MODELS:
         print(f"Model {m} skipped:", e)
 
 if not res:
-    # Last resort: fetch live model list directly from Groq API
     models = [m.id for m in client.models.list().data if "whisper" not in m.id and "guard" not in m.id and "tts" not in m.id]
     chat = client.chat.completions.create(
         model=models[0],
@@ -92,7 +95,6 @@ if not res:
         temperature=0.7,
     )
     res = chat.choices[0].message.content.strip()
-    print("Used Live Groq Model:", models[0])
 
 title = "Latest AI Update That Will Shock You #Shorts"
 keyword = "artificial intelligence"
@@ -111,18 +113,26 @@ for line in res.split("\n"):
 
 script = " ".join(script_lines).strip()
 print("Generated Title:", title)
-print("Search Keyword:", keyword)
 
-# 3. Generate Natural Indian Neural Voiceover (Edge-TTS)
+# 3. Generate Voiceover + Safely Trim/Loop Background Music
 async def make_audio():
     communicate = edge_tts.Communicate(script, "hi-IN-MadhurNeural", rate="+12%")
     await communicate.save("voice.mp3")
 
 asyncio.run(make_audio())
-audio = AudioFileClip("voice.mp3")
-duration = audio.duration
-print(f"Audio Duration: {duration:.2f}s")
+voice_audio = AudioFileClip("voice.mp3")
+duration = voice_audio.duration
 
+if os.path.exists("bg.mp3"):
+    print("Mixing background music...")
+    bg_raw = AudioFileClip("bg.mp3").volumex(0.12)
+    if bg_raw.duration < duration:
+        bg_fitted = audio_loop(bg_raw, duration=duration)
+    else:
+        bg_fitted = bg_raw.subclip(0, duration)
+    final_audio = CompositeAudioClip([voice_audio, bg_fitted]).set_fps(44100)
+else:
+    final_audio = voice_audio
 # 4. Download HD Stock Videos from Pixabay & Convert to 1080x1920 (9:16)
 pixabay_endpoint = f"https://pixabay{'.'}com/api/videos/"
 p_res = requests.get(
@@ -170,7 +180,7 @@ clips = list(raw_clips)
 while sum(c.duration for c in clips) < duration:
     clips.extend(raw_clips)
 
-video = concatenate_videoclips(clips, method="compose").subclip(0, duration).set_audio(audio)
+video = concatenate_videoclips(clips, method="compose").subclip(0, duration).set_audio(final_audio)
 
 # 5. Burn Clean Word-Chunk Subtitles
 words = script.split()
@@ -203,7 +213,7 @@ final_video.write_videofile(
 )
 print("Video rendered successfully!")
 
-# 6. Auto-Upload to YouTube via Data API v3
+# 6. Auto-Upload to YouTube
 oauth_token_url = f"https://oauth2{'.'}googleapis{'.'}com/token"
 creds = Credentials(
     token=None,
